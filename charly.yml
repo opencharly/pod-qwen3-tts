@@ -235,7 +235,7 @@ check-qwen3-tts-pod:
             The checkpoint downloads into the models volume on the first request, so the synthesis
             probe is readiness-bounded (eventually, not a sleep). Needs the GPU venue; run on demand.
         plan:
-            - check: "the image's label carries the model store's sharing contract — `charly box inspect` reports sharing: shared for `models` (a pre-change image carries no sharing, so this FAILS without the change)"
+            - check: "the box's RESOLVED volume contract carries the sharing — `charly box inspect` reports the `models` store with sharing: shared, which is the declaration that writes the image's `ai.opencharly.volume` label (drop the layer's `sharing: shared` and this FAILS)"
               id: qwen3-tts-models-shared
               context:
                 - runtime
