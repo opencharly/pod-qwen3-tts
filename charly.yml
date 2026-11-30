@@ -93,8 +93,12 @@ qwen3-tts:
         port:
             - 8000
         volume:
+            # The model store is box-wide and shared (D-VOL-1): one directory per image box, mounted
+            # by every deployment of it — the TTS weights are fetched once, not once per deployment.
+            # The deploy places only the backing and the host (D-VOL-2).
             - name: models
               path: "~/.cache/huggingface"
+              sharing: shared
         service:
             - name: qwen3-tts
               exec: "%(ENV_HOME)s/.local/bin/qwen3-tts-server.py"
@@ -231,6 +235,17 @@ check-qwen3-tts-pod:
             The checkpoint downloads into the models volume on the first request, so the synthesis
             probe is readiness-bounded (eventually, not a sleep). Needs the GPU venue; run on demand.
         plan:
+            - check: "the box's RESOLVED volume contract carries the sharing — `charly box inspect` reports the `models` store with sharing: shared, which is the declaration that writes the image's `ai.opencharly.volume` label (drop the layer's `sharing: shared` and this FAILS)"
+              id: qwen3-tts-models-shared
+              context:
+                - runtime
+              exit_status: 0
+              stdout:
+                - contains: qwen3-tts-models
+                - contains: '"sharing": "shared"'
+              command:
+                in_container: false
+                command: ${CHARLY_BIN} box inspect qwen3-tts
             # AT REST the shim holds NO model: the worker is spawned on the first synthesis and
             # killed after the idle TTL, so /health answers 503 with a machine-readable reason
             # (status "unloaded") until a request loads it. This step used to demand 200 within
