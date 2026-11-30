@@ -93,8 +93,12 @@ qwen3-tts:
         port:
             - 8000
         volume:
+            # The model store is box-wide and shared (D-VOL-1): one directory per image box, mounted
+            # by every deployment of it — the TTS weights are fetched once, not once per deployment.
+            # The deploy places only the backing and the host (D-VOL-2).
             - name: models
               path: "~/.cache/huggingface"
+              sharing: shared
         service:
             - name: qwen3-tts
               exec: "%(ENV_HOME)s/.local/bin/qwen3-tts-server.py"

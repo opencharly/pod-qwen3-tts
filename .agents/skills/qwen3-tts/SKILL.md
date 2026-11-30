@@ -34,7 +34,7 @@ context together. The next request reloads.
 |---|---|
 | Service | `qwen3-tts` (`%(ENV_HOME)s/.local/bin/qwen3-tts-server.py`, `restart: always`, `stop_timeout: 30`) |
 | Port | `8000` (the worker listens on a Unix socket, never a published port) |
-| Volume | `models` at `~/.cache/huggingface` (the checkpoint lives here; bind it to the shared XDG data store — see "Model cache" below) |
+| Volume | `models` at `~/.cache/huggingface` — LAYER-declared `sharing: shared` (D-VOL-1): one store per image box. The deploy places only the backing and the host (D-VOL-2); see "Model cache" below |
 | Requires | `layer-python` (pixi builder + env), `layer-supervisord` (the init) |
 | Packages | `gcc`, `gcc-c++` — torch/triton JIT-compile at synthesis time |
 | Python env | `pixi.toml`: torch cu130 from the pytorch index + `opencharly/Qwen3-TTS` at its CalVer tag + fastapi/uvicorn/httpx/soundfile |
@@ -119,8 +119,10 @@ owns (`spec/storeroot.Dir(DataRoot)`, DESIGN D-STORE-1 / D-STORE-11 / D-STORE-12
 `models/huggingface`. With the default XDG roots that is `~/.local/share/charly/models/huggingface`;
 `XDG_DATA_HOME` / `CHARLY_DATA_HOME` move it with the resolver, never with a hardcoded home path.
 
-Bind the candy's `models` volume there in **every** deployment and every check bed, so the
-checkpoint is downloaded ONCE and read by every qwen3-tts pod:
+The candy declares `models` with `sharing: shared` (D-VOL-1), so its realized default is already
+one store per image box (`charly-shared-<box>-models`). Bind it to the XDG data root in **every**
+deployment and every check bed, so the checkpoint sits in the operator-managed store and is read by
+every qwen3-tts pod:
 
 ```bash
 # default XDG data root; with XDG_DATA_HOME/CHARLY_DATA_HOME set, use <data root>/models/huggingface
@@ -129,8 +131,9 @@ charly config qwen3-tts --bind models="$HOME/.local/share/charly/models/huggingf
 
 The container path stays `${HOME}/.cache/huggingface` and `HF_HOME` points at it; the shim and the
 on-demand worker inherit that env, so a worker downloads into — and loads from — the SAME shared
-store. **Do not leave the default per-image named volume (`charly-qwen3-tts-models`) in place for
-this cache**: it duplicates the checkpoint per pod, outside the XDG data root.
+store. The named default is box-wide (`charly-shared-qwen3-tts-models`, not a per-deploy volume),
+but a bind to the XDG data root is still preferred: it puts the checkpoint where the operator's
+host backups already look.
 
 The live deployment and the `check-qwen3-tts-pod` bed both bind this path today.
 
