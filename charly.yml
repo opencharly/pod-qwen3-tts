@@ -235,6 +235,17 @@ check-qwen3-tts-pod:
             The checkpoint downloads into the models volume on the first request, so the synthesis
             probe is readiness-bounded (eventually, not a sleep). Needs the GPU venue; run on demand.
         plan:
+            - check: "the image's label carries the model store's sharing contract — `charly box inspect` reports sharing: shared for `models` (a pre-change image carries no sharing, so this FAILS without the change)"
+              id: qwen3-tts-models-shared
+              context:
+                - runtime
+              exit_status: 0
+              stdout:
+                - contains: qwen3-tts-models
+                - contains: '"sharing": "shared"'
+              command:
+                in_container: false
+                command: ${CHARLY_BIN} box inspect qwen3-tts
             # AT REST the shim holds NO model: the worker is spawned on the first synthesis and
             # killed after the idle TTL, so /health answers 503 with a machine-readable reason
             # (status "unloaded") until a request loads it. This step used to demand 200 within
