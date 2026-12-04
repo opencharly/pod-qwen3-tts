@@ -26,8 +26,7 @@ Canonical files:
   pipe, idle kill, PR_SET_PDEATHSIG); skips visibly when the checkpoint is not in `HF_HOME`.
 - `pixi.toml` — the python environment (torch cu130 + `qwen-tts` + fastapi/uvicorn/httpx/soundfile).
 - `.agents/skills/qwen3-tts/SKILL.md` — the owning skill's body (the `skill:` node is routing only).
-- `.github/workflows/tag-on-merge.yml` — CalVer tag + `CHANGELOG/` on merge.
-- `CHANGELOG/` — per-CalVer history.
+- `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
 
 ## Load these skills first (R0)
 
@@ -59,7 +58,7 @@ Canonical files:
 
 - PR-only. Every change lands through a pull request; the org-required `charly/pr-validator`
   validates the diff and body and arms native auto-merge on PASS.
-- History lives in `CHANGELOG/` (written by `tag-on-merge` at merge time); the PR body IS the
-  changelog.
+- History is `git log`: one squash commit per PR, whose message is the PR title and
+  body, at its CalVer tag.
 - The authoritative rulebook is the umbrella `AGENTS.md` in `opencharly/opencharly`. Do not
   restate its rules here.
