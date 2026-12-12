@@ -4,6 +4,14 @@ qwen3-tts:
         # own CUDA runtime and the driver arrives through CDI at runtime, so no CUDA
         # layer is needed — and the cachyos base is the distro this host runs.
         base: cachyos.cachyos
+        merge:
+            auto: false
+            max_mb: 128
+        builder:
+            aur: arch.arch-builder
+            cargo: arch.arch-builder
+            npm: arch.arch-builder
+            pixi: arch.arch-builder
         platform:
             - linux/amd64
         candy:
