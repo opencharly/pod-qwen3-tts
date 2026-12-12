@@ -186,12 +186,11 @@ it, so those commands are developer checks, not something to run from wherever y
 The **real worker boundary** — the actual `qwen3-tts-worker.py` loading torch + the checkpoint,
 serving uvicorn over a Unix socket, writing the ready pipe, dying with its parent, and being killed
 on idle — is proven by `tests/test_real_worker.py` on **CPU** with the candy's own pixi env and a
-populated `HF_HOME`:
+populated `HF_HOME` — the directory the `huggingface-cache` store is placed at on this machine:
 
 ```bash
 # from the repo root — `tests/` ships with this repo, not with the corpus copy
-HF_HOME="${CHARLY_DATA_HOME:-$HOME/.local/share/charly}/volume/huggingface-cache" \
-  pixi run python tests/test_real_worker.py
+HF_HOME=<the huggingface-cache store directory> pixi run python tests/test_real_worker.py
 ```
 
 Without the checkpoint it skips visibly (it never mocks the model). It is not a baked plan step
