@@ -235,19 +235,16 @@ check-qwen3-tts-pod:
               stdout:
                 - contains: /volume/huggingface-cache
               command: awk -v p="$HOME/.cache/huggingface" '$5 == p {print $4}' /proc/self/mountinfo
-            - check: "the Hugging Face cache mount takes a shared lease — no writer took the exclusive lease on the huggingface-cache store (a mount point without `lease: shared` takes the exclusive lease at configuration and leaves `<state>/volume/huggingface-cache.lease`, and this FAILS)"
+            - check: "the Hugging Face cache mount point declares a shared lease — `charly box list volumes` reports `shared` for qwen3-tts's `models` (drop the candy's `lease: shared` and it reports the default `exclusive`, and this FAILS)"
               id: qwen3-tts-models-lease-shared
               context:
                 - runtime
               exit_status: 0
+              stdout:
+                - contains: lease=shared
               command:
                 in_container: false
-                command: |
-                  d="$CHARLY_STATE_HOME"
-                  if [ -z "$d" ] && [ -n "$XDG_STATE_HOME" ]; then d="$XDG_STATE_HOME/charly"; fi
-                  if [ -z "$d" ]; then d="$HOME/.local/state/charly"; fi
-                  if [ -e "$d/volume/huggingface-cache.lease" ]; then echo "exclusive lease file present: $d/volume/huggingface-cache.lease"; exit 1; fi
-                  echo "no exclusive lease on huggingface-cache"
+                command: ${CHARLY_BIN} box list volumes | awk -F '\t' '$1 == "qwen3-tts" && $2 == "models" {print "lease=" $4}'
             # AT REST the shim holds NO model: the worker is spawned on the first synthesis and
             # killed after the idle TTL, so /health answers 503 with a machine-readable reason
             # (status "unloaded") until a request loads it. This step used to demand 200 within
