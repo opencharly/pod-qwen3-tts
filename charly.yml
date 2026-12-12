@@ -7,30 +7,22 @@
 #  as a NAMESPACED import at the project root (a namespace mounted by a discovered
 #  document does not resolve a box's own `base:`), and the pixi/aur builder
 #  vocabulary (a builder map does not cross a namespace boundary).
-defaults:
-    platform:
-        - linux/amd64
-    tag: auto
-    registry: ghcr.io/opencharly
-    build:
-        - pac
-    builder:
-        aur: arch.arch-builder
-        cargo: arch.arch-builder
-        npm: arch.arch-builder
-        pixi: arch.arch-builder
-    merge:
-        auto: false
-        max_mb: 128
+default:
+    image_registry: ghcr.io/opencharly
 import:
-    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.331.0132'
-    - arch: '@github.com/opencharly/distro-arch:v2026.330.1808'
+    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.343.1134'
+    - arch: '@github.com/opencharly/distro-arch:v2026.345.2235'
 discover:
     - path: box
       recursive: true
 
 qwen3-tts:
     candy:
+        need:
+            # The TTS worker runs on an NVIDIA GPU (its torch wheels carry their own CUDA
+            # runtime), and the grant gives a deployment only what its stack needs (D-HW-1).
+            gpu:
+                nvidia: {}
         description: |
             Qwen3-TTS speech service — the OpenAI-compatible speech routes Open WebUI's
             `openai` TTS engine calls (POST /v1/audio/speech, GET /v1/audio/voices), served
@@ -48,8 +40,8 @@ qwen3-tts:
             the worker pid appearing in /health and disappearing after the idle TTL, and the
             GPU returning to its pre-load free-memory level.
         require:
-            - '@github.com/opencharly/layer-python:v2026.314.0709'
-            - '@github.com/opencharly/layer-supervisord:v2026.314.0710'
+            - '@github.com/opencharly/layer-python:v2026.338.1017'
+            - '@github.com/opencharly/layer-supervisord:v2026.338.0850'
         # torch/triton JIT-compile kernels at synthesis time and need a C compiler in the
         # image; a bare Fedora base fails synthesis with "Failed to find C compiler".
         # The NAME is distro-specific: Fedora splits the C++ driver into gcc-c++,
@@ -90,15 +82,15 @@ qwen3-tts:
             QWEN3_TTS_HOST: "http://{{.ContainerName}}:8000/v1"
             QWEN3_TTS_SERVED_MODEL: "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
             QWEN3_TTS_VOICE: "vivian"
-        port:
-            - 8000
-        volume:
-            # The model store is box-wide and shared (D-VOL-1): one directory per image box, mounted
-            # by every deployment of it — the TTS weights are fetched once, not once per deployment.
-            # The deploy places only the backing and the host (D-VOL-2).
-            - name: models
-              path: "~/.cache/huggingface"
-              sharing: shared
+        provide:
+            endpoint:
+                port-8000: {port: 8000}
+        mount:
+            # The Hugging Face hub cache is reusable content, safe for concurrent writers, so the
+            # mount point takes `lease: shared`, and this candy's `default:` names it
+            # `huggingface-cache`, the store every hub-cache box shares (`pod-openwebui` too): the
+            # TTS weights are fetched once (D-VOL-1, D-VOL-2). A placement is the local document's.
+            models: {path: ~/.cache/huggingface, lease: shared}
         service:
             - name: qwen3-tts
               exec: "%(ENV_HOME)s/.local/bin/qwen3-tts-server.py"
@@ -192,6 +184,9 @@ qwen3-tts:
               exit_status: 0
               timeout: 2m
               command: python3 /home/user/.local/bin/test_nvml_gate.py
+        default:
+            mount:
+                models: {name: huggingface-cache}
 
 
 # ---------------------------------------------------------------------------
@@ -214,12 +209,9 @@ check-qwen3-tts-pod:
         # (measured on this venue — the exclusive axis attempts a vfio flip a live desktop
         # compositor correctly refuses).
         requires_shared: [nvidia-gpu]
-        # The checkpoint cache is the HOST Hugging Face cache shared with the live Qwen3-TTS
-        # deployment, so the checkpoint is downloaded once, not once per bed run.
-        volume:
-            - name: models
-              type: bind
-              host: ~/.local/share/charly/models/huggingface
+        # The bed mounts the shared `huggingface-cache` store the candy's `default:` names.
+        # Removing the bed removes only its inner volume nodes (D-VOL-5), so the checkpoint
+        # outlives the bed and is downloaded once, not once per run.
         env:
             # A short TTL so the bed proves the unload/reload state machine, but long
             # enough that the health probe's 5s poll can observe the loaded window
@@ -235,17 +227,14 @@ check-qwen3-tts-pod:
             The checkpoint downloads into the models volume on the first request, so the synthesis
             probe is readiness-bounded (eventually, not a sleep). Needs the GPU venue; run on demand.
         plan:
-            - check: "the box's RESOLVED volume contract carries the sharing — `charly box inspect` reports the `models` store with sharing: shared, which is the declaration that writes the image's `ai.opencharly.volume` label (drop the layer's `sharing: shared` and this FAILS)"
+            - check: the Hugging Face cache at ~/.cache/huggingface is the shared huggingface-cache store the candy's `default:` names (without the name the bed mounts its own `…/volume/check-qwen3-tts-pod--models`, and this FAILS)
               id: qwen3-tts-models-shared
               context:
                 - runtime
               exit_status: 0
               stdout:
-                - contains: qwen3-tts-models
-                - contains: '"sharing": "shared"'
-              command:
-                in_container: false
-                command: ${CHARLY_BIN} box inspect qwen3-tts
+                - contains: /volume/huggingface-cache
+              command: awk -v p="$HOME/.cache/huggingface" '$5 == p {print $4}' /proc/self/mountinfo
             # AT REST the shim holds NO model: the worker is spawned on the first synthesis and
             # killed after the idle TTL, so /health answers 503 with a machine-readable reason
             # (status "unloaded") until a request loads it. This step used to demand 200 within
@@ -331,4 +320,6 @@ check-qwen3-tts-pod:
                     "$base/v1/audio/speech")
                   test "$code" = 200
                   head -c 4 /tmp/reload.wav | grep -q RIFF
+        publish:
+            default: {}
 
