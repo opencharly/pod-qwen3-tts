@@ -34,7 +34,8 @@ context together. The next request reloads.
 |---|---|
 | Service | `qwen3-tts` (`%(ENV_HOME)s/.local/bin/qwen3-tts-server.py`, `restart: always`, `stop_timeout: 30`) |
 | Port | `8000` (the worker listens on a Unix socket, never a published port) |
-| Volume | `models` at `~/.cache/huggingface` — LAYER-declared `sharing: shared` (D-VOL-1): one store per image box. The deploy places only the backing and the host (D-VOL-2); see "Model cache" below |
+| Mount | `models` at `~/.cache/huggingface`, `lease: shared`, the store `huggingface-cache` the candy's `default:` names (D-VOL-1, D-VOL-2): every Hugging Face hub-cache pod shares it; by default it is `$CHARLY_DATA_HOME/volume/huggingface-cache` |
+| Need | `gpu: {nvidia: {}}` — the grant gives the pod its GPU only through this need (D-HW-1) |
 | Requires | `layer-python` (pixi builder + env), `layer-supervisord` (the init) |
 | Packages | `gcc`, `gcc-c++` — torch/triton JIT-compile at synthesis time |
 | Python env | `pixi.toml`: torch cu130 from the pytorch index + `opencharly/Qwen3-TTS` at its CalVer tag + fastapi/uvicorn/httpx/soundfile |
@@ -112,30 +113,22 @@ The fallback preset voices are `vivian`, `serena`, `uncle_fu`, `dylan`, `eric`, 
 - The checkpoint downloads into the `models` volume on the first load, so the first start on a
   fresh volume still takes minutes; `QWEN3_TTS_LOAD_TIMEOUT_S` bounds that wait.
 
-## Model cache — ONE shared store, in the XDG data root
+## Model cache — ONE shared store
 
-The checkpoint is Hugging Face **cache** data and belongs in the charly data root the resolver
-owns (`spec/storeroot.Dir(DataRoot)`, DESIGN D-STORE-1 / D-STORE-11 / D-STORE-12), under
-`models/huggingface`. With the default XDG roots that is `~/.local/share/charly/models/huggingface`;
-`XDG_DATA_HOME` / `CHARLY_DATA_HOME` move it with the resolver, never with a hardcoded home path.
+The checkpoint is Hugging Face hub cache data, reusable by every pod that reads the hub cache. The
+candy's `models` mount point declares `lease: shared`, and its `default:` names the store
+`huggingface-cache` (D-VOL-1, D-VOL-2), so every qwen3-tts deployment, every instance, the
+`check-qwen3-tts-pod` bed and `pod-openwebui` mount one store: the checkpoint downloads once.
 
-The candy declares `models` with `sharing: shared` (D-VOL-1), so its realized default is already
-one store per image box (`charly-shared-<box>-models`). Bind it to the XDG data root in **every**
-deployment and every check bed, so the checkpoint sits in the operator-managed store and is read by
-every qwen3-tts pod:
-
-```bash
-# default XDG data root; with XDG_DATA_HOME/CHARLY_DATA_HOME set, use <data root>/models/huggingface
-charly config qwen3-tts --bind models="$HOME/.local/share/charly/models/huggingface"
-```
+The repository writes no placement; a placement belongs to the local document. Unless that document
+places the store elsewhere, it is the bind directory `$CHARLY_DATA_HOME/volume/huggingface-cache`
+(D-VOL-3). Removing a deployment removes only its inner volume
+nodes (D-VOL-5), so the store and its checkpoint outlive any one deployment or bed run.
 
 The container path stays `${HOME}/.cache/huggingface` and `HF_HOME` points at it; the shim and the
-on-demand worker inherit that env, so a worker downloads into — and loads from — the SAME shared
-store. The named default is box-wide (`charly-shared-qwen3-tts-models`, not a per-deploy volume),
-but a bind to the XDG data root is still preferred: it puts the checkpoint where the operator's
-host backups already look.
-
-The live deployment and the `check-qwen3-tts-pod` bed both bind this path today.
+on-demand worker inherit that env, so a worker downloads into — and loads from — the shared store.
+The bed's `qwen3-tts-models-shared` check reads the container's mountinfo and expects the source
+`…/volume/huggingface-cache`.
 
 ## Deployment
 
@@ -193,12 +186,11 @@ it, so those commands are developer checks, not something to run from wherever y
 The **real worker boundary** — the actual `qwen3-tts-worker.py` loading torch + the checkpoint,
 serving uvicorn over a Unix socket, writing the ready pipe, dying with its parent, and being killed
 on idle — is proven by `tests/test_real_worker.py` on **CPU** with the candy's own pixi env and a
-populated `HF_HOME`:
+populated `HF_HOME` — the directory the `huggingface-cache` store is placed at on this machine:
 
 ```bash
 # from the repo root — `tests/` ships with this repo, not with the corpus copy
-HF_HOME=~/.local/share/charly/models/huggingface \
-  pixi run python tests/test_real_worker.py
+HF_HOME=<the huggingface-cache store directory> pixi run python tests/test_real_worker.py
 ```
 
 Without the checkpoint it skips visibly (it never mocks the model). It is not a baked plan step
